@@ -181,6 +181,9 @@ h2 .info{margin-left:2px}
 .method summary::after{content:"";width:9px;height:9px;margin-right:4px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s var(--sortie)}
 .method[open] summary::after{transform:rotate(-135deg)}
 .method:not([open]){gap:0}
+.method .prog,.run .prog{display:inline-block;margin:0 4px 2px 0;padding:2px 9px;border-radius:999px;background:var(--basilic-doux);color:var(--basilic-fonce);font-size:13px;font-weight:600;white-space:nowrap}
+.method-go{display:flex;align-items:center;gap:8px}
+.run-guide{display:flex;margin-bottom:14px}
 .remind-txt .info{vertical-align:-5px}
 .step-title{display:flex;align-items:center}
 /* ---------- habillage ---------- */
@@ -376,6 +379,7 @@ td.g{transition:color .2s}
       <details class="method">
         <summary><h2 id="mh">Méthode détaillée</h2></summary>
         <ol id="method"></ol>
+        <div class="method-go" id="methodGo" hidden></div>
       </details>
     </div>
   </div>
@@ -523,7 +527,15 @@ td.g{transition:color .2s}
     return new Date(n.getTime() + state.hours*36e5);
   }
 
-  let EVENTS = [], FIRST = null, PHASES = [], BAKE = null, END = null;
+  let EVENTS = [], FIRST = null, PHASES = [], BAKE = null, END = null, GUIDE = null;
+  const guideBtn = `<button type="button" class="btn wide" data-guide>Lancer au Cook Expert</button>`;
+  // recette guidée confiée à la page Robot (même stockage local), qui revient ici à la fin
+  function lancerGuide(){
+    if(!GUIDE) return;
+    try{ localStorage.setItem("pizza-guide-ce", JSON.stringify(GUIDE)); }catch(e){ return; }
+    location.href = "robot.html#guide=pizza";
+  }
+  document.addEventListener("click", e=>{ if(e.target.closest("[data-guide]")) lancerGuide(); });
 
   function render(){
     const T = TYPES[state.type], F = FLOURS[state.flour], Y = YEASTS[state.yeast];
@@ -550,12 +562,12 @@ td.g{transition:color .2s}
     const wT = Math.round(clamp(3*target - 2*t - (ce ? 9 : 3), 4, 35));
     const COLD = [8,8,10,12,15,18,20,20,18,15,12,9][new Date().getMonth()], HOT = 50;
     const W = (()=>{
-      if(wT <= COLD + 1) return {txt:"toute l'eau froide du robinet", short:"froide du robinet", cool: wT < COLD - 2};
-      if(wT >= HOT - 1) return {txt:"toute l'eau chaude du robinet", short:"chaude du robinet"};
+      if(wT <= COLD + 1) return {txt:"toute l'eau froide du robinet", short:"froide du robinet", cool: wT < COLD - 2, fh:0};
+      if(wT >= HOT - 1) return {txt:"toute l'eau chaude du robinet", short:"chaude du robinet", fh:1};
       const gb = Math.round(water*(wT-COLD)/(HOT-COLD)/5)*5, ga = Math.round(water)-gb;
-      if(gb < 10) return {txt:"toute l'eau froide du robinet", short:"froide du robinet"};
-      if(ga < 10) return {txt:"toute l'eau chaude du robinet", short:"chaude du robinet"};
-      return {txt:`<b>${ga} g</b> d'eau froide + <b>${gb} g</b> d'eau chaude du robinet`, short:"mélangée (froide + chaude du robinet, comme dans la pesée)"};
+      if(gb < 10) return {txt:"toute l'eau froide du robinet", short:"froide du robinet", fh:0};
+      if(ga < 10) return {txt:"toute l'eau chaude du robinet", short:"chaude du robinet", fh:1};
+      return {txt:`<b>${ga} g</b> d'eau froide + <b>${gb} g</b> d'eau chaude du robinet`, short:"mélangée (froide + chaude du robinet, comme dans la pesée)", fh:gb/(ga+gb)};
     })();
 
     const rows = [
@@ -647,8 +659,8 @@ td.g{transition:color .2s}
       ];
     }
     if(ce) steps[0].desc = state.type==="teg"
-      ? "Cook Expert : 1 min pour mélanger, 15 min de repos, puis programme Pain/Brioche en versant le reste de l'eau et l'huile par la cheminée."
-      : "Cook Expert : programme Pain/Brioche au pétrin, sans chauffe, puis 5 min de repos et boule lissée à la main.";
+      ? "Cook Expert, pesée et robot pilotés par l'appli : Expert 1 min pour mélanger, 15 min de repos, puis Expert 4 min en versant le reste de l'eau et l'huile par l'ouverture."
+      : "Cook Expert, pesée et robot pilotés par l'appli : Expert 2 min sans chauffe, 5 min de repos, Expert 1 min, puis boule lissée à la main.";
     steps.push({at:B, title:"Enfournement", desc: isTeg ? `Base tomate ${BK.base[0]}–${BK.base[1]} min en bas, puis garniture et ${BK.top[0]}–${BK.top[1]} min au milieu, à ${state.tmax} °C.` : `Pâton étalé ${state.type==="napo"?"à la main, sans rouleau, en poussant l'air vers le bord":"très fin au rouleau"}, garni juste avant d'enfourner. ${BK.cook[0]} à ${BK.cook[1]} min ${BK.where}.`, bake:true});
     if(n>1) steps.push({at:B+service, title:"Dernière sortie", desc:`${n} ${unitW} cuites l'une après l'autre, avec ${BK.between} min de reprise de chaleur entre chaque.`, last:true});
     steps.sort((a,b)=>a.at-b.at);
@@ -694,36 +706,82 @@ td.g{transition:color .2s}
         isTeg ? `Cuis la base avec un peu de sauce tomate ${BK.base[0]} à ${BK.base[1]} min en bas du four à ${state.tmax} °C, puis garnis et termine ${BK.top[0]} à ${BK.top[1]} min au milieu.` : ""
       ]
     };
-    const inst = state.yeast==="inst";
-    const MCE = {
-      napo:[
-        yeastStep,
-        `Monte le pétrin dans le bol métal. Verse l'eau ${W.short} avec le sel${inst?"":" et la levure"}, puis toute la farine${inst?" mélangée à la levure":""}.`,
-        `Lance le programme Pain/Brioche, sans chauffe.`,
-        `Laisse reposer 5 min dans le bol. Si la pâte n'est pas lisse, relance 1 min. Sors-la et forme une boule avec 2 ou 3 rabats à la main.`,
-        ...M.napo.slice(3)
-      ],
-      rom:[
-        yeastStep,
-        `Monte le pétrin dans le bol métal. Verse l'eau ${W.short} avec le sel${inst?"":" et la levure"}, puis toute la farine${inst?" mélangée à la levure":""}.`,
-        `Lance le programme Pain/Brioche, sans chauffe. Pendant la dernière minute, verse l'huile en filet par la cheminée.`,
-        `Laisse reposer 5 min, puis sors la pâte et forme une boule avec 2 ou 3 rabats à la main.`,
-        ...M.rom.slice(2)
-      ],
-      teg:[
-        yeastStep,
-        `Monte le pétrin dans le bol métal. Verse 70 % de l'eau (${g(water*0.7)}) ${W.short}${inst?"":" avec la levure"}, puis la farine${inst?" mélangée à la levure":""}. Mélange 1 min, sans chauffe, puis laisse reposer 15 min.`,
-        `Ajoute le sel et lance le programme Pain/Brioche. Pendant qu'il tourne, verse le reste de l'eau en filet par la cheminée, puis l'huile.`,
-        `La pâte reste collante, c'est normal. Fais-la glisser dans un bac huilé avec une maryse.`,
-        ...M.teg.slice(2)
-      ]
-    };
-    $("method").innerHTML = (ce ? MCE : M)[state.type].filter(Boolean).map(x=>`<li>${x}</li>`).join("");
+    // ---- Cook Expert : recette guidée façon Magimix (pesées sur la balance, programmes Expert envoyés au robot) ----
+    // Pain/Brioche est un programme automatique que l'appli ne peut pas envoyer : équivalent Expert sans chauffe,
+    // vitesse 3 (réglage indiqué par Magimix pour ce programme), en plusieurs temps.
+    const SC = 29, KV = 3;
+    const E = [];
+    const P = (ingredient, grammes) => E.push({type:"pesee", ingredient, grammes:Math.max(1, Math.round(grammes))});
+    const X = (tempsS, texte) => E.push({type:"programme", tempsS, temperature:SC, vitesse:KV, texte});
+    const Tx = texte => E.push({type:"texte", texte});
+    if(ce){
+      const tiny = yeast < 0.5, inst = state.yeast==="inst", act = state.yeast==="act" && !tiny;
+      const take = tiny ? Math.round(yeast*100) : act ? 30 : 0;
+      const first = (isTeg ? water*0.7 : water) - take;
+      const flourLbl = state.flour==="00" ? "Farine 00" : F.label;
+      const eaux = (q, suffixe) => {
+        const chaude = Math.round(q*W.fh/5)*5, froide = Math.round(q) - chaude;
+        if(froide >= 5) P("Eau froide du robinet"+suffixe, froide);
+        if(chaude >= 5) P("Eau chaude du robinet"+suffixe, chaude);
+      };
+      const levure = () => {
+        if(tiny) P("Levure diluée (1 g dans 99 g d'eau, bien mélangée)", take);
+        else if(act) P("Levure réhydratée avec ses 30 g d'eau", 30 + yeast);
+        else if(!inst) yeast < 5 ? Tx(`Émiette ${g(yeast)} de levure fraîche dans l'eau (petite dose : pèse-la sur une balance de précision).`) : P("Levure fraîche émiettée", yeast);
+      };
+      if(tiny) Tx(`Dilue 1 g de ${Y.label.toLowerCase()} dans 99 g d'eau et mélange bien : tu en prélèveras ${take} g.`);
+      else if(act) Tx(`Réhydrate ${g(yeast)} de levure 15 min dans 30 g d'eau (15 g froide + 15 g chaude du robinet).`);
+      Tx("Monte le pétrin dans le bol métal et pose le bol sur la balance.");
+      eaux(first, "");
+      if(!isTeg) P("Sel fin", salt);
+      levure();
+      P(flourLbl, flour);
+      if(inst && !tiny) yeast < 5 ? Tx(`Ajoute ${g(yeast)} de levure sèche instantanée sur la farine (petite dose : balance de précision).`) : P("Levure sèche instantanée, sur la farine", yeast);
+      Tx("Remets le bol sur le robot et ferme le couvercle.");
+      if(state.type==="napo"){
+        X(120, "Pétrir la pâte.");
+        Tx("Laisse reposer la pâte 5 min dans le bol, couvercle fermé.");
+        X(60, "Finir de pétrir. Si la pâte est déjà lisse, passe à la suite.");
+        Tx("Sors la pâte avec la spatule, forme une boule avec 2 ou 3 rabats à la main et mets-la dans un saladier couvert.");
+      } else if(state.type==="rom"){
+        X(120, "Pétrir la pâte.");
+        Tx("Pose un petit verre sur la balance.");
+        P("Huile d'olive, dans le verre", oil);
+        X(60, "Verser l'huile en filet par l'ouverture du couvercle pendant que le pétrin tourne.");
+        Tx("Laisse reposer 5 min, puis sors la pâte, forme une boule avec 2 ou 3 rabats à la main et mets-la dans un saladier couvert.");
+      } else {
+        X(60, "Mélanger.");
+        Tx("Laisse reposer 15 min, couvercle fermé : la farine s'hydrate. Pendant ce temps, prépare les ajouts.");
+        Tx("Pose un petit verre sur la balance.");
+        P("Sel fin, dans le verre", salt);
+        Tx("Verse le sel dans le bol, puis repose le verre vide sur la balance.");
+        eaux(water*0.3, ", dans le verre");
+        Tx("Pose un second verre sur la balance.");
+        P("Huile d'olive, dans le second verre", oil);
+        X(240, "Pétrir en versant le reste de l'eau en filet par l'ouverture, puis l'huile.");
+        Tx("La pâte reste collante, c'est normal. Fais-la glisser dans un bac huilé avec une maryse.");
+      }
+    }
+    const progLbl = p => `<span class="prog">Expert · ${p.tempsS>=60 ? (p.tempsS/60)+" min" : p.tempsS+" s"} · sans chauffe · vitesse ${p.vitesse}</span>`;
+    const lignesCE = [];
+    E.forEach(e=>{
+      const last = lignesCE[lignesCE.length-1];
+      if(e.type==="pesee"){
+        const it = `<b>${g(e.grammes)}</b> ${e.ingredient.charAt(0).toLowerCase()+e.ingredient.slice(1)}`;
+        if(last && last.pesee) last.items.push(it); else lignesCE.push({pesee:true, items:[it]});
+      } else lignesCE.push({html: e.type==="programme" ? `${progLbl(e)} ${e.texte}` : e.texte});
+    });
+    const MCE = lignesCE.map(l => l.pesee ? `Pèse : ${l.items.join(", ")}.` : l.html);
+    const restCE = {napo:M.napo.slice(3), rom:M.rom.slice(2), teg:M.teg.slice(2)}[state.type];
+    GUIDE = ce ? {titre:`Pâte à pizza ${T.label.toLowerCase()}`, portions:n, source:"Onglet Pizza", etapes:E, retour:"pizza.html"} : null;
+    $("method").innerHTML = (ce ? [...MCE, ...restCE] : M[state.type]).filter(Boolean).map(x=>`<li>${x}</li>`).join("");
+    $("methodGo").innerHTML = ce ? guideBtn + I("L'appli ouvre la recette guidée de la page Robot : chaque pesée tare la balance et vibre quand la quantité est atteinte, chaque programme Expert est envoyé au robot. Tu n'as plus qu'à appuyer sur AUTO.", "Recette guidée") : "";
+    $("methodGo").hidden = !ce;
 
     // ---- étapes du suivi : actives (écran allumé, notification) et attentes entre elles ----
     const st = k => steps.find(s=>s.title===k);
-    const meth = (ce ? MCE : M)[state.type];
-    const nk = ce ? 4 : (state.type==="napo" ? 3 : 2);
+    const meth = ce ? [...MCE, ...restCE] : M[state.type];
+    const nk = ce ? MCE.length : (state.type==="napo" ? 3 : 2);
     const weigh = [
       `Pèse <b>${g(flour)}</b> de farine.`,
       `Pèse <b>${g(water)}</b> d'eau : ${W.txt}.`,
@@ -735,7 +793,7 @@ td.g{transition:color .2s}
     const shapeS = st(isTeg ? "Mise en plaque" : "Boulage");
     const bulkS = st("Pointage en masse");
     const A = [];
-    A.push({title:"Pesée et pétrissage", at:S, notify:"C'est l'heure de lancer la pâte.", sub:[...weigh, ...meth.slice(0,nk)],
+    A.push({title:"Pesée et pétrissage", at:S, notify:"C'est l'heure de lancer la pâte.", sub: ce ? meth.slice(0,nk) : [...weigh, ...meth.slice(0,nk)], guide:ce,
       then:{title:"Pointage en masse", hint:"La pâte lève, couverte, à température ambiante."}});
     if(isTeg){
       const ats = bulkS.dur >= 90 ? [30,60,90] : [Math.round(bulkS.dur/2)];
@@ -861,7 +919,8 @@ td.g{transition:color .2s}
       const late = p.at.getTime() - now;
       $("runWhen").textContent = late > 60000 ? `Prévue ${when(p.at)} · tu es en avance` : `Prévue ${when(p.at)}`;
       const checks = (session.checks && session.checks[i]) || [];
-      let html = p.sub.length ? `<ul class="checklist">${p.sub.map((s,k)=>`<li><label><input type="checkbox" data-ck="${k}" ${checks[k]?"checked":""}><span>${s}</span></label></li>`).join("")}</ul>` : "";
+      let html = p.guide && GUIDE ? `<div class="run-guide">${guideBtn}</div>` : "";
+      html += p.sub.length ? `<ul class="checklist">${p.sub.map((s,k)=>`<li><label><input type="checkbox" data-ck="${k}" ${checks[k]?"checked":""}><span>${s}</span></label></li>`).join("")}</ul>` : "";
       let cd = "";
       if(p.bake){ const bb = bakeBox(); html += bb.html; cd = bb.cd; }
       setBody(html, cd);

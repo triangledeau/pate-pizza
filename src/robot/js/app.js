@@ -685,6 +685,8 @@ function ouvrirGuide(recette) {
       guide.surPesee = null;
       window.Natif?.garderAllume(false);
       verrouEcran = null;
+      // recette confiée par une autre page (onglet Pizza) : on y retourne à la fermeture
+      if (recette.retour) setTimeout(() => location.replace(recette.retour), 0);
     },
   );
   garderEcranAllume();
@@ -923,6 +925,23 @@ function programmeDepuisAdresse() {
   $('#erreur-piloter').textContent = erreur ?? '';
   toast(`Réglage de la recette chargé : ${resume(p)}`);
 }
+// ---------- Recette guidée confiée par l'onglet Pizza (robot.html#guide=pizza) ----------
+
+function guideDepuisAdresse() {
+  if (!/guide=pizza/.test(location.hash)) return;
+  history.replaceState(null, '', location.pathname);
+  let r = null;
+  try {
+    r = JSON.parse(localStorage.getItem('pizza-guide-ce'));
+  } catch {}
+  if (!r?.etapes?.length) return toast('Recette de pâte introuvable');
+  r.retour = 'pizza.html';
+  afficherVue('recettes');
+  ouvrirGuide(r);
+}
+
 vueDepuisAdresse();
 programmeDepuisAdresse();
+guideDepuisAdresse();
 window.addEventListener('hashchange', programmeDepuisAdresse);
+window.addEventListener('hashchange', guideDepuisAdresse);
